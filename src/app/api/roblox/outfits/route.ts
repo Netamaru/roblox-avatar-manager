@@ -1,21 +1,31 @@
+import { parseJsonRequest, parsePositiveInt, resolveRequestCookie } from "@/lib/api-security";
 import { getErrorMessage } from "@/lib/error-message";
-import { cleanCookie, getAuthenticatedUser, getOutfitThumbnails, getUserOutfits } from "@/lib/roblox-server";
+import { getAuthenticatedUser, getOutfitThumbnails, getUserOutfits } from "@/lib/roblox-server";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => ({}));
-    const cookie = cleanCookie(body?.cookie);
-    let userId = body?.userId;
+    const parsed = await parseJsonRequest(req);
+    if (parsed.response) return parsed.response;
+
+    const body = parsed.data;
+    const cookie = resolveRequestCookie(req, body.cookie);
 
     if (!cookie) {
       return NextResponse.json(
-        { error: ".ROBLOSECURITY cookie is required (or configure cookie in .env)." },
+        { error: ".ROBLOSECURITY cookie is required." },
         { status: 400 }
       );
     }
 
-    if (!userId) {
+    let userId: number;
+    if (body.userId !== undefined && body.userId !== null && body.userId !== "") {
+      const parsedUserId = parsePositiveInt(body.userId);
+      if (!parsedUserId) {
+        return NextResponse.json({ error: "Invalid userId." }, { status: 400 });
+      }
+      userId = parsedUserId;
+    } else {
       const user = await getAuthenticatedUser(cookie);
       userId = user.id;
     }

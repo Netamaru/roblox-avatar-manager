@@ -84,6 +84,18 @@ function parseRobloxErrors(errorText: string): RobloxApiError[] {
 }
 
 const ROBLOX_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+const UPSTREAM_TIMEOUT_MS = 10_000;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = UPSTREAM_TIMEOUT_MS
+): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    signal: init.signal ?? AbortSignal.timeout(timeoutMs),
+  });
+}
 
 export function cleanCookie(raw?: string): string {
   const fromEnv =
@@ -116,7 +128,7 @@ export function hasConfiguredCookie(): boolean {
  */
 export async function getAuthenticatedUser(cookie: string): Promise<RobloxUser> {
   const sanitized = cleanCookie(cookie);
-  const res = await fetch("https://users.roblox.com/v1/users/authenticated", {
+  const res = await fetchWithTimeout("https://users.roblox.com/v1/users/authenticated", {
     headers: {
       Cookie: `.ROBLOSECURITY=${sanitized}`,
       "User-Agent": ROBLOX_USER_AGENT,
@@ -139,7 +151,7 @@ export async function getAuthenticatedUser(cookie: string): Promise<RobloxUser> 
   };
 
   try {
-    const thumbRes = await fetch(
+    const thumbRes = await fetchWithTimeout(
       avatarHeadshotApiUrl(user.id),
       { cache: "no-store" }
     );
@@ -167,7 +179,7 @@ export async function getUserOutfits(cookie: string, userId: number) {
   let hasMore = true;
 
   while (hasMore && page <= 10) {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `https://avatar.roblox.com/v1/users/${userId}/outfits?page=${page}&itemsPerPage=${itemsPerPage}&isEditable=true`,
       {
         headers: {
@@ -220,7 +232,7 @@ export async function getOutfitThumbnails(outfitIds: number[]) {
     const batch = outfitIds.slice(i, i + batchSize);
     try {
       const url = outfitThumbnailsApiUrl(batch);
-      const res = await fetch(url, { cache: "no-store" });
+      const res = await fetchWithTimeout(url, { cache: "no-store" });
       if (res.ok) {
         const json = (await res.json()) as { data?: ThumbnailItem[] };
         const data = json.data || [];
@@ -238,8 +250,9 @@ export async function getOutfitThumbnails(outfitIds: number[]) {
   return thumbnailMap;
 }
 
-// In-memory cache with TTL for asset ownership, moderation, and thumbnails to avoid repeat calls
+// In-memory cache with TTL and bounded size for asset ownership, moderation, and thumbnails
 const ASSET_CHECK_CACHE_TTL_MS = 60_000;
+const MAX_CACHE_ENTRIES = 1_000;
 
 interface CacheEntry<T> {
   value: T;
@@ -262,7 +275,21 @@ function getCachedValue<K, V>(cache: Map<K, CacheEntry<V>>, key: K): V | undefin
 }
 
 function setCachedValue<K, V>(cache: Map<K, CacheEntry<V>>, key: K, value: V): void {
-  cache.set(key, { value, expiresAt: Date.now() + ASSET_CHECK_CACHE_TTL_MS });
+  const now = Date.now();
+  if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+    for (const [k, entry] of cache) {
+      if (now > entry.expiresAt) {
+        cache.delete(k);
+      }
+    }
+    if (cache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey !== undefined) {
+        cache.delete(oldestKey);
+      }
+    }
+  }
+  cache.set(key, { value, expiresAt: now + ASSET_CHECK_CACHE_TTL_MS });
 }
 
 export function isAvatarBackgroundAsset(asset: {
@@ -301,7 +328,7 @@ export async function getAssetThumbnails(assetIds: number[]) {
   for (let i = 0; i < uncachedIds.length; i += batchSize) {
     const batch = uncachedIds.slice(i, i + batchSize);
     try {
-      const res = await fetch(assetThumbnailsApiUrl(batch), { cache: "no-store" });
+      const res = await fetchWithTimeout(assetThumbnailsApiUrl(batch), { cache: "no-store" });
       if (!res.ok) continue;
       const json = (await res.json()) as { data?: ThumbnailItem[] };
       for (const item of json.data || []) {
@@ -366,7 +393,7 @@ export async function checkAssetsModeration(
     let handledByDevelop = false;
 
     try {
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         `https://develop.roblox.com/v1/assets?assetIds=${batch.join(",")}`,
         {
           headers: {
@@ -400,7 +427,7 @@ export async function checkAssetsModeration(
 
     if (!handledByDevelop) {
       try {
-        const thumbRes = await fetch(assetThumbnailsApiUrl(batch), { cache: "no-store" });
+        const thumbRes = await fetchWithTimeout(assetThumbnailsApiUrl(batch), { cache: "no-store" });
         if (thumbRes.ok) {
           const thumbJson = (await thumbRes.json()) as { data?: ThumbnailItem[] };
           const byId = new Map<number, ThumbnailItem>();
@@ -445,7 +472,7 @@ export async function checkAssetOwnership(
 
   const requestPromise = (async () => {
     try {
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         `https://inventory.roblox.com/v1/users/${userId}/items/0/${assetId}/is-owned`,
         {
           headers: {
@@ -487,21 +514,21 @@ export async function getOutfitDetails(
   // v3 (for full accessory meta like position/rotation/scale and bodyColor3s),
   // and v1 (for brickColor bodyColors) in parallel
   const [v4Res, v3Res, v1Res] = await Promise.all([
-    fetch(`https://avatar.roblox.com/v4/outfits/${outfitId}/details`, {
+    fetchWithTimeout(`https://avatar.roblox.com/v4/outfits/${outfitId}/details`, {
       headers: {
         Cookie: `.ROBLOSECURITY=${sanitized}`,
         "User-Agent": ROBLOX_USER_AGENT,
       },
       cache: "no-store",
     }).catch(() => null),
-    fetch(`https://avatar.roblox.com/v3/outfits/${outfitId}/details`, {
+    fetchWithTimeout(`https://avatar.roblox.com/v3/outfits/${outfitId}/details`, {
       headers: {
         Cookie: `.ROBLOSECURITY=${sanitized}`,
         "User-Agent": ROBLOX_USER_AGENT,
       },
       cache: "no-store",
     }).catch(() => null),
-    fetch(`https://avatar.roblox.com/v1/outfits/${outfitId}/details`, {
+    fetchWithTimeout(`https://avatar.roblox.com/v1/outfits/${outfitId}/details`, {
       headers: {
         Cookie: `.ROBLOSECURITY=${sanitized}`,
         "User-Agent": ROBLOX_USER_AGENT,
@@ -518,12 +545,12 @@ export async function getOutfitDetails(
     v1Res && v1Res.ok ? ((await v1Res.json()) as OutfitDetailsResponse) : null;
 
   if (!v4Data && !v3Data && !v1Data) {
-    throw new Error(`Failed to fetch outfit details for outfit #${outfitId}`);
+    throw new Error(`Failed to fetch outfit details for outfit ${outfitId}`);
   }
 
   const base = v3Data ?? v1Data ?? v4Data?.outfitModel;
   if (!base) {
-    throw new Error(`Failed to fetch outfit details for outfit #${outfitId}`);
+    throw new Error(`Failed to fetch outfit details for outfit ${outfitId}`);
   }
   const rawAssets =
     v3Data?.assets ||
@@ -638,7 +665,7 @@ export async function getOutfitDetails(
 
   return {
     id: typeof base.id === "number" ? base.id : Number(base.id) || outfitId,
-    name: base.name ?? `Outfit #${outfitId}`,
+    name: base.name ?? `Outfit ${outfitId}`,
     assets,
     missingAssetIds: missingAssetIds.length > 0 ? missingAssetIds : undefined,
     bodyColors,
@@ -662,7 +689,7 @@ export async function getOutfitDetails(
  */
 export async function getCsrfToken(cookie: string): Promise<string> {
   const sanitized = cleanCookie(cookie);
-  const res = await fetch("https://auth.roblox.com/v2/login", {
+  const res = await fetchWithTimeout("https://auth.roblox.com/v2/login", {
     method: "POST",
     headers: {
       Cookie: `.ROBLOSECURITY=${sanitized}`,
@@ -685,7 +712,7 @@ export async function deleteOutfit(cookie: string, outfitId: number, csrfToken?:
   const sanitized = cleanCookie(cookie);
   let token = csrfToken || (await getCsrfToken(sanitized));
 
-  let res = await fetch(`https://avatar.roblox.com/v1/outfits/${outfitId}/delete`, {
+  let res = await fetchWithTimeout(`https://avatar.roblox.com/v1/outfits/${outfitId}/delete`, {
     method: "POST",
     headers: {
       Cookie: `.ROBLOSECURITY=${sanitized}`,
@@ -698,7 +725,7 @@ export async function deleteOutfit(cookie: string, outfitId: number, csrfToken?:
 
   if (res.status === 403 && res.headers.get("x-csrf-token")) {
     token = res.headers.get("x-csrf-token")!;
-    res = await fetch(`https://avatar.roblox.com/v1/outfits/${outfitId}/delete`, {
+    res = await fetchWithTimeout(`https://avatar.roblox.com/v1/outfits/${outfitId}/delete`, {
       method: "POST",
       headers: {
         Cookie: `.ROBLOSECURITY=${sanitized}`,
@@ -720,7 +747,7 @@ export async function deleteOutfit(cookie: string, outfitId: number, csrfToken?:
     if (isAlreadyDeleted) {
       return { success: true, newCsrfToken: token, alreadyDeleted: true };
     }
-    throw new Error(`Failed to delete outfit #${outfitId} (HTTP ${res.status}): ${errorText || res.statusText}`);
+    throw new Error(`Failed to delete outfit ${outfitId} (HTTP ${res.status}): ${errorText || res.statusText}`);
   }
 
   return { success: true, newCsrfToken: token, alreadyDeleted: false };
@@ -739,7 +766,7 @@ export async function createOutfit(
   const user = await getAuthenticatedUser(sanitized);
 
   // Step 1: Create new outfit container on Roblox via v4
-  let createRes = await fetch("https://avatar.roblox.com/v4/outfits/create", {
+  let createRes = await fetchWithTimeout("https://avatar.roblox.com/v4/outfits/create", {
     method: "POST",
     headers: {
       Cookie: `.ROBLOSECURITY=${sanitized}`,
@@ -752,7 +779,7 @@ export async function createOutfit(
 
   if (createRes.status === 403 && createRes.headers.get("x-csrf-token")) {
     token = createRes.headers.get("x-csrf-token")!;
-    createRes = await fetch("https://avatar.roblox.com/v4/outfits/create", {
+    createRes = await fetchWithTimeout("https://avatar.roblox.com/v4/outfits/create", {
       method: "POST",
       headers: {
         Cookie: `.ROBLOSECURITY=${sanitized}`,
@@ -770,7 +797,7 @@ export async function createOutfit(
   }
 
   // Step 2: Retrieve newly created outfit ID
-  const listRes = await fetch(
+  const listRes = await fetchWithTimeout(
     `https://avatar.roblox.com/v1/users/${user.id}/outfits?page=1&itemsPerPage=1&isEditable=true`,
     {
       headers: {
@@ -857,7 +884,7 @@ export async function patchOutfit(
       bodyColor3s: finalBodyColor3s,
     };
 
-    patchRes = await fetch(`https://avatar.roblox.com/v3/outfits/${outfitId}`, {
+    patchRes = await fetchWithTimeout(`https://avatar.roblox.com/v3/outfits/${outfitId}`, {
       method: "PATCH",
       headers: {
         Cookie: `.ROBLOSECURITY=${sanitized}`,
@@ -870,7 +897,7 @@ export async function patchOutfit(
 
     if (patchRes.status === 403 && patchRes.headers.get("x-csrf-token")) {
       token = patchRes.headers.get("x-csrf-token")!;
-      patchRes = await fetch(`https://avatar.roblox.com/v3/outfits/${outfitId}`, {
+      patchRes = await fetchWithTimeout(`https://avatar.roblox.com/v3/outfits/${outfitId}`, {
         method: "PATCH",
         headers: {
           Cookie: `.ROBLOSECURITY=${sanitized}`,
@@ -918,12 +945,12 @@ export async function patchOutfit(
     }
 
     throw new Error(
-      `Failed to update outfit #${outfitId} with details (HTTP ${patchRes.status}): ${errorText}`
+      `Failed to update outfit ${outfitId} with details (HTTP ${patchRes.status}): ${errorText}`
     );
   }
 
   if (!patchRes || !patchRes.ok) {
-    throw new Error(`Failed to update outfit #${outfitId} after retrying.`);
+    throw new Error(`Failed to update outfit ${outfitId} after retrying.`);
   }
 
   const patchJson = await patchRes.json().catch(() => ({}));

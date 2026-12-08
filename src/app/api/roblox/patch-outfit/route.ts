@@ -1,52 +1,78 @@
+import {
+  parseJsonRequest,
+  parsePositiveInt,
+  parsePositiveIntArray,
+  resolveRequestCookie,
+} from "@/lib/api-security";
 import { getErrorMessage } from "@/lib/error-message";
 import { assetIdOf } from "@/lib/outfit-json";
-import { cleanCookie, getOutfitDetails, getOutfitThumbnails, patchOutfit } from "@/lib/roblox-server";
+import { getOutfitDetails, getOutfitThumbnails, patchOutfit } from "@/lib/roblox-server";
 import { OutfitWritePayload } from "@/types/roblox";
 import { NextRequest, NextResponse } from "next/server";
 
+const MAX_ASSETS_PER_OUTFIT = 100;
+
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => ({}));
-    const { outfitId, name, payload, csrfToken, userId } = body;
-    const cookie = cleanCookie(body?.cookie);
+    const parsed = await parseJsonRequest(req);
+    if (parsed.response) return parsed.response;
 
-    if (!cookie || !outfitId) {
+    const body = parsed.data;
+    const cookie = resolveRequestCookie(req, body.cookie);
+    const numericOutfitId = parsePositiveInt(body.outfitId);
+
+    if (!cookie || !numericOutfitId) {
       return NextResponse.json(
-        { error: "cookie and outfitId are required." },
+        { error: "cookie and valid outfitId are required." },
         { status: 400 }
       );
     }
 
-    const numericOutfitId = Number(outfitId);
-    if (isNaN(numericOutfitId) || numericOutfitId <= 0) {
-      return NextResponse.json(
-        { error: "Invalid outfitId." },
-        { status: 400 }
-      );
-    }
-
-    if (!payload || typeof payload !== "object") {
+    const rawPayload = body.payload;
+    if (!rawPayload || typeof rawPayload !== "object" || Array.isArray(rawPayload)) {
       return NextResponse.json(
         { error: "Valid payload object is required." },
         { status: 400 }
       );
     }
 
-    // Custom name takes precedence, followed by payload name, followed by "Avatar"
-    const finalName = (name || payload.name || "Avatar").trim();
+    let userId: number | undefined;
+    if (body.userId !== undefined && body.userId !== null && body.userId !== "") {
+      const parsedUserId = parsePositiveInt(body.userId);
+      if (!parsedUserId) {
+        return NextResponse.json({ error: "Invalid userId." }, { status: 400 });
+      }
+      userId = parsedUserId;
+    }
 
-    const typedPayload = payload as OutfitWritePayload;
+    const typedPayload = rawPayload as OutfitWritePayload & { assetIds?: unknown };
+    const customName = typeof body.name === "string" ? body.name : "";
+    const payloadName = typeof typedPayload.name === "string" ? typedPayload.name : "";
+    const finalName = (customName || payloadName || "Avatar").trim().slice(0, 100) || "Avatar";
+
+    const rawAssetIds =
+      typedPayload.assetIds !== undefined
+        ? typedPayload.assetIds
+        : typedPayload.assets
+          ? typedPayload.assets
+              .map((asset) => assetIdOf(asset))
+              .filter((id): id is number => id !== undefined)
+          : [];
+
+    const validatedAssetIds = parsePositiveIntArray(rawAssetIds, MAX_ASSETS_PER_OUTFIT);
+    if (validatedAssetIds.error || !validatedAssetIds.ids) {
+      return NextResponse.json(
+        { error: validatedAssetIds.error || "Invalid assetIds." },
+        { status: 400 }
+      );
+    }
+
+    const csrfToken = typeof body.csrfToken === "string" ? body.csrfToken : undefined;
     const patchPayload = {
       name: finalName,
       bodyColors: typedPayload.bodyColors,
       bodyColor3s: typedPayload.bodyColor3s,
-      assetIds:
-        typedPayload.assetIds ||
-        (typedPayload.assets
-          ? typedPayload.assets
-              .map((asset) => assetIdOf(asset))
-              .filter((id): id is number => id !== undefined)
-          : []),
+      assetIds: validatedAssetIds.ids,
       assets: typedPayload.assets,
       scale: typedPayload.scale || {
         height: 1,
@@ -69,10 +95,9 @@ export async function POST(req: NextRequest) {
       // ignore thumbnail error
     }
 
-    // Fetch updated full details
     let updatedDetails = null;
     try {
-      updatedDetails = await getOutfitDetails(cookie, numericOutfitId, userId ? Number(userId) : undefined);
+      updatedDetails = await getOutfitDetails(cookie, numericOutfitId, userId);
     } catch (e) {
       console.warn("Could not fetch updated outfit details after patch", e);
     }

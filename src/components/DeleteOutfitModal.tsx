@@ -118,7 +118,7 @@ export default function DeleteOutfitModal({
                 {outfit.name}
               </p>
               <p className="text-xs text-zinc-500 font-mono mt-0.5">
-                #{outfit.id}
+                {outfit.id}
               </p>
             </div>
           </div>

@@ -1,37 +1,58 @@
+import { parseJsonRequest, parsePositiveIntArray, resolveRequestCookie } from "@/lib/api-security";
 import { getErrorMessage } from "@/lib/error-message";
 import { assetIdOf } from "@/lib/outfit-json";
 import { extractOutfitColors } from "@/lib/roblox-colors";
-import { cleanCookie, createOutfit } from "@/lib/roblox-server";
+import { createOutfit } from "@/lib/roblox-server";
 import { OutfitWritePayload } from "@/types/roblox";
 import { NextRequest, NextResponse } from "next/server";
 
+const MAX_ASSETS_PER_OUTFIT = 100;
+
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => ({}));
-    const { outfit, csrfToken } = body;
-    const cookie = cleanCookie(body?.cookie);
+    const parsed = await parseJsonRequest(req);
+    if (parsed.response) return parsed.response;
 
-    if (!cookie || !outfit) {
+    const body = parsed.data;
+    const outfit = body.outfit;
+    const csrfToken = typeof body.csrfToken === "string" ? body.csrfToken : undefined;
+    const cookie = resolveRequestCookie(req, body.cookie);
+
+    if (!cookie || typeof outfit !== "object" || outfit === null || Array.isArray(outfit)) {
       return NextResponse.json(
-        { error: "cookie and outfit payload are required." },
+        { error: "cookie and valid outfit payload are required." },
         { status: 400 }
       );
     }
 
-    const typedOutfit = outfit as OutfitWritePayload & { assetIds?: number[] };
+    const typedOutfit = outfit as OutfitWritePayload & { assetIds?: unknown };
     const { bodyColors, bodyColor3s } = extractOutfitColors(typedOutfit);
     const assets = Array.isArray(typedOutfit.assets) ? typedOutfit.assets : undefined;
-    const assetIds =
-      typedOutfit.assetIds ||
-      (assets
-        ? assets.map((asset) => assetIdOf(asset)).filter((id): id is number => id !== undefined)
-        : []);
+    const rawAssetIds =
+      typedOutfit.assetIds !== undefined
+        ? typedOutfit.assetIds
+        : assets
+          ? assets.map((asset) => assetIdOf(asset)).filter((id): id is number => id !== undefined)
+          : [];
+
+    const validatedAssetIds = parsePositiveIntArray(rawAssetIds, MAX_ASSETS_PER_OUTFIT);
+    if (validatedAssetIds.error || !validatedAssetIds.ids) {
+      return NextResponse.json(
+        { error: validatedAssetIds.error || "Invalid assetIds." },
+        { status: 400 }
+      );
+    }
+
+    const outfitName =
+      typeof typedOutfit.name === "string" && typedOutfit.name.trim()
+        ? typedOutfit.name.trim().slice(0, 100)
+        : "Avatar";
 
     const payload = {
-      name: typedOutfit.name?.trim() || "Avatar",
+      name: outfitName,
       bodyColors,
       bodyColor3s,
-      assetIds,
+      assetIds: validatedAssetIds.ids,
       assets,
       scale: typedOutfit.scale || {
         height: 1,

@@ -138,26 +138,6 @@ export interface ExportManifest {
   }>;
 }
 
-export interface DryRunPlanItem {
-  step: number;
-  phase: "backup" | "delete" | "create";
-  outfitId: number;
-  outfitName: string;
-  orderNumber?: number;
-  description: string;
-}
-
-export interface DryRunReport {
-  isValid: boolean;
-  userValidated: boolean;
-  csrfValidated: boolean;
-  outfitsCount: number;
-  detailsReadyCount: number;
-  estimatedSeconds: number;
-  warnings: string[];
-  plan: DryRunPlanItem[];
-}
-
 export interface ExecutionLogEntry {
   id: string;
   timestamp: string;

@@ -125,7 +125,7 @@ export default function BulkDeleteModal({
       setCurrentStep(i + 1);
       setCurrentItemName(outfit.name);
 
-      addLog("info", `[Delete ${i + 1}/${totalCount}] "${outfit.name}" (ID: #${outfit.id})...`);
+      addLog("info", `[Delete ${i + 1}/${totalCount}] "${outfit.name}" (ID: ${outfit.id})...`);
 
       let deleteSuccess = false;
       let deleteAttempts = 0;
@@ -280,7 +280,7 @@ export default function BulkDeleteModal({
                         )}
                       </div>
                       <span className="text-zinc-100 truncate font-medium text-sm">{o.name}</span>
-                      <span className="text-xs text-zinc-500 font-mono ml-auto shrink-0">#{o.id}</span>
+                      <span className="text-xs text-zinc-500 font-mono ml-auto shrink-0">{o.id}</span>
                     </div>
                   ))}
                 </div>

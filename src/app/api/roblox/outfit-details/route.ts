@@ -1,38 +1,63 @@
+import {
+  parseJsonRequest,
+  parsePositiveInt,
+  parsePositiveIntArray,
+  resolveRequestCookie,
+} from "@/lib/api-security";
 import { getErrorMessage } from "@/lib/error-message";
-import { cleanCookie, getOutfitDetails } from "@/lib/roblox-server";
+import { getOutfitDetails } from "@/lib/roblox-server";
 import { RobloxOutfitDetail } from "@/types/roblox";
 import { NextRequest, NextResponse } from "next/server";
 
+const MAX_OUTFIT_BATCH = 50;
+
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => ({}));
-    const cookie = cleanCookie(body?.cookie);
-    const outfitId = body?.outfitId;
-    const outfitIds = body?.outfitIds;
-    const userId = body?.userId ? Number(body.userId) : undefined;
+    const parsed = await parseJsonRequest(req);
+    if (parsed.response) return parsed.response;
+
+    const body = parsed.data;
+    const cookie = resolveRequestCookie(req, body.cookie);
 
     if (!cookie) {
       return NextResponse.json(
-        { error: ".ROBLOSECURITY cookie is required (or configure cookie in .env)." },
+        { error: ".ROBLOSECURITY cookie is required." },
         { status: 400 }
       );
     }
 
-    if (outfitId) {
-      const details = await getOutfitDetails(cookie, Number(outfitId), userId);
+    let userId: number | undefined;
+    if (body.userId !== undefined && body.userId !== null && body.userId !== "") {
+      const parsedUserId = parsePositiveInt(body.userId);
+      if (!parsedUserId) {
+        return NextResponse.json({ error: "Invalid userId." }, { status: 400 });
+      }
+      userId = parsedUserId;
+    }
+
+    if (body.outfitId !== undefined && body.outfitId !== null && body.outfitId !== "") {
+      const numericId = parsePositiveInt(body.outfitId);
+      if (!numericId) {
+        return NextResponse.json({ error: "Invalid outfitId." }, { status: 400 });
+      }
+      const details = await getOutfitDetails(cookie, numericId, userId);
       return NextResponse.json({ success: true, details });
     }
 
-    if (Array.isArray(outfitIds)) {
+    if (body.outfitIds !== undefined) {
+      const batch = parsePositiveIntArray(body.outfitIds, MAX_OUTFIT_BATCH);
+      if (batch.error || !batch.ids) {
+        return NextResponse.json({ error: batch.error || "Invalid outfitIds." }, { status: 400 });
+      }
+
       const results: Record<number, RobloxOutfitDetail> = {};
       const errors: Record<number, string> = {};
       const chunkSize = 5;
 
-      for (let i = 0; i < outfitIds.length; i += chunkSize) {
-        const chunk = outfitIds.slice(i, i + chunkSize);
+      for (let i = 0; i < batch.ids.length; i += chunkSize) {
+        const chunk = batch.ids.slice(i, i + chunkSize);
         await Promise.all(
-          chunk.map(async (id: unknown) => {
-            const numericId = Number(id);
+          chunk.map(async (numericId) => {
             try {
               const detail = await getOutfitDetails(cookie, numericId, userId);
               results[numericId] = detail;

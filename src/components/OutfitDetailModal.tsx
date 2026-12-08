@@ -180,23 +180,41 @@ function renderJsonToken(token: JsonToken, idx: number) {
 function CatalogAssetThumb({
   name,
   imageUrl,
+  isMissing = false,
 }: {
   name: string;
   imageUrl?: string;
+  isMissing?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
+  const isUnapprovedPlaceholder = Boolean(imageUrl?.includes("/UnapprovedImage/"));
+
+  if (isMissing && (isUnapprovedPlaceholder || !imageUrl || failed)) {
+    return (
+      <span className="w-16 h-16 rounded-lg bg-amber-950/60 border border-amber-500/35 flex items-center justify-center shrink-0">
+        <AlertTriangle className="w-6 h-6 text-amber-400/90" />
+      </span>
+    );
+  }
 
   if (!imageUrl || failed) {
-    return <span className="w-24 min-h-16 self-stretch shrink-0" aria-hidden />;
+    return (
+      <span
+        className="w-16 h-16 rounded-lg bg-zinc-950/70 border border-zinc-800/80 flex items-center justify-center shrink-0"
+        aria-hidden
+      >
+        <Layers className="w-5 h-5 text-zinc-600" />
+      </span>
+    );
   }
 
   return (
-    <span className="relative w-24 min-h-16 self-stretch shrink-0">
+    <span className="relative w-16 h-16 rounded-lg bg-zinc-950/70 border border-zinc-800/80 overflow-hidden shrink-0">
       <Image
         src={hdThumbnailUrl(imageUrl)}
         alt={name}
         fill
-        className="object-contain"
+        className="object-contain p-1"
         unoptimized
         onError={() => setFailed(true)}
       />
@@ -414,16 +432,16 @@ export default function OutfitDetailModal({
               title={`Export ${outfitExportFilename(outfit)}`}
             >
               <Download className="w-3.5 h-3.5 text-zinc-400" />
-              <span>Export</span>
+              <span className="hidden sm:inline">Export</span>
             </button>
             {onPatch && (
               <button
                 onClick={() => onPatch(outfit)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-300 bg-sky-950/70 hover:bg-sky-900 border border-sky-800/80 rounded-lg transition cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-sky-300 bg-sky-950/70 hover:bg-sky-900 border border-sky-800/80 rounded-lg transition cursor-pointer"
                 title="Edit avatar name, skin colors, and proportions"
               >
                 <FileCode className="w-3.5 h-3.5 text-sky-400" />
-                <span>Edit Avatar</span>
+                <span className="hidden sm:inline">Edit Avatar</span>
               </button>
             )}
             <button
@@ -439,10 +457,10 @@ export default function OutfitDetailModal({
         {/* 2-Column Responsive Body */}
         <div className="relative flex-1 min-h-0 overflow-y-auto md:overflow-hidden flex flex-col md:flex-row md:items-stretch">
           {/* Left Column: Square Avatar Showcase & Quick Info */}
-          <div className="w-full md:w-[350px] lg:w-[370px] shrink-0 p-6 flex flex-col gap-4 bg-gradient-to-b from-zinc-900/40 via-zinc-950/60 to-zinc-950 md:border-r border-zinc-800 md:overflow-y-auto md:max-h-full">
+          <div className="w-full md:w-[350px] lg:w-[370px] shrink-0 p-4 sm:p-6 flex flex-col gap-4 bg-gradient-to-b from-zinc-900/40 via-zinc-950/60 to-zinc-950 md:border-r border-zinc-800 md:overflow-y-auto md:max-h-full">
             <div className="space-y-4">
               {/* Square Aspect Ratio Showcase Box */}
-              <div className="relative w-full aspect-square rounded-xl bg-gradient-to-b from-zinc-900 to-zinc-950 border border-zinc-800 shadow-inner flex items-center justify-center p-4 overflow-hidden group">
+              <div className="relative w-full max-w-[260px] mx-auto md:max-w-none aspect-square rounded-xl bg-gradient-to-b from-zinc-900 to-zinc-950 border border-zinc-800 shadow-inner flex items-center justify-center p-4 overflow-hidden group">
                 {bgUrl ? (
                   <div className="absolute inset-0 z-0 overflow-hidden">
                     <Image
@@ -538,7 +556,7 @@ export default function OutfitDetailModal({
                       href={`https://www.roblox.com/catalog/${backgroundInfo.id}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-[11px] text-purple-400 hover:text-purple-300 hover:underline flex items-center gap-1 transition"
+                      className="text-xs text-purple-400 hover:text-purple-300 hover:underline flex items-center gap-1 transition"
                     >
                       <span>Catalog</span>
                       <ExternalLink className="w-3 h-3" />
@@ -562,10 +580,10 @@ export default function OutfitDetailModal({
                     )}
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold text-zinc-100 truncate">
-                        {backgroundInfo.name || `Background #${backgroundInfo.id}`}
+                        {backgroundInfo.name || `Background ${backgroundInfo.id}`}
                       </p>
-                      <p className="text-[11px] text-zinc-400 font-mono">
-                        ID: #{backgroundInfo.id}
+                      <p className="text-xs text-zinc-400 font-mono">
+                        ID: {backgroundInfo.id}
                       </p>
                     </div>
                   </div>
@@ -583,7 +601,7 @@ export default function OutfitDetailModal({
                     {missingAssetsCount === 1 ? "" : "s"})
                   </span>
                 </div>
-                <p className="text-[11px] text-amber-300/80 leading-snug">
+                <p className="text-xs text-amber-300/80 leading-snug">
                   Contains deleted or unwearable items. Missing items are
                   skipped when saving to Roblox.
                 </p>
@@ -592,17 +610,17 @@ export default function OutfitDetailModal({
           </div>
 
           {/* Right Column: Tabbed Detailed Content */}
-          <div className="flex-1 md:absolute md:inset-y-0 md:right-0 md:left-[350px] lg:left-[370px] flex flex-col bg-zinc-950 overflow-hidden border-t md:border-t-0 border-zinc-800">
+          <div className="md:flex-1 md:absolute md:inset-y-0 md:right-0 md:left-[350px] lg:left-[370px] flex flex-col bg-zinc-950 md:overflow-hidden border-t md:border-t-0 border-zinc-800">
             {/* Tabs Navigation */}
-            <div className="shrink-0 flex items-center gap-2 px-6 pt-4 border-b border-zinc-800 bg-zinc-950/60">
+            <div className="shrink-0 flex items-center gap-4 px-4 sm:px-6 pt-3 sm:pt-4 border-b border-zinc-800 bg-zinc-950/60 overflow-x-auto custom-scrollbar">
               <button
                 onClick={() => setActiveTab("items")}
-                className={`flex items-center gap-2 pb-3 px-1 text-sm font-semibold border-b-2 transition ${activeTab === "items"
+                className={`flex items-center gap-2 pb-3 px-1 text-sm font-semibold border-b-2 transition whitespace-nowrap shrink-0 ${activeTab === "items"
                   ? "border-sky-500 text-white"
                   : "border-transparent text-zinc-400 hover:text-zinc-200"
                   }`}
               >
-                <Layers className="w-4 h-4" />
+                <Layers className="w-4 h-4 shrink-0" />
                 <span>Equipped Assets</span>
                 {isDetailsPending ? (
                   <PulseSkeleton className="h-5 w-7 rounded-full" />
@@ -620,32 +638,32 @@ export default function OutfitDetailModal({
 
               <button
                 onClick={() => setActiveTab("body")}
-                className={`flex items-center gap-2 pb-3 px-1 text-sm font-semibold border-b-2 transition ${activeTab === "body"
+                className={`flex items-center gap-2 pb-3 px-1 text-sm font-semibold border-b-2 transition whitespace-nowrap shrink-0 ${activeTab === "body"
                   ? "border-sky-500 text-white"
                   : "border-transparent text-zinc-400 hover:text-zinc-200"
                   }`}
               >
-                <Sliders className="w-4 h-4" />
+                <Sliders className="w-4 h-4 shrink-0" />
                 <span>Body & Proportions</span>
               </button>
 
               <button
                 onClick={() => setActiveTab("json")}
-                className={`flex items-center gap-2 pb-3 px-1 text-sm font-semibold border-b-2 transition ${activeTab === "json"
+                className={`flex items-center gap-2 pb-3 px-1 text-sm font-semibold border-b-2 transition whitespace-nowrap shrink-0 ${activeTab === "json"
                   ? "border-sky-500 text-white"
                   : "border-transparent text-zinc-400 hover:text-zinc-200"
                   }`}
               >
-                <Code className="w-4 h-4" />
+                <Code className="w-4 h-4 shrink-0" />
                 <span>Raw JSON</span>
               </button>
             </div>
 
             {/* Tab Contents */}
             <div
-              className={`flex-1 min-h-0 ${activeTab === "json"
-                ? "p-4 sm:p-5 flex flex-col overflow-hidden"
-                : "p-6 overflow-y-auto space-y-6"
+              className={`md:flex-1 md:min-h-0 ${activeTab === "json"
+                ? "p-4 sm:p-5 flex flex-col min-h-[380px] md:min-h-0 md:overflow-hidden"
+                : "p-4 sm:p-6 md:overflow-y-auto space-y-6"
                 }`}
             >
               {activeTab === "items" ? (
@@ -664,28 +682,6 @@ export default function OutfitDetailModal({
                     </div>
                   ) : (
                     <>
-                      {missingAssetsCount > 0 && (
-                        <div className="p-3.5 rounded-xl bg-amber-950/40 border border-amber-700/60 text-amber-200 space-y-1.5">
-                          <div className="flex items-center gap-2 font-semibold text-sm text-amber-300">
-                            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                            <span>
-                              Notice: Detected {missingAssetsCount} deleted /
-                              unwearable item
-                              {missingAssetsCount === 1 ? "" : "s"}
-                            </span>
-                          </div>
-                          <p className="text-xs text-amber-200/80 leading-relaxed">
-                            Items labeled{" "}
-                            <strong className="text-amber-200 font-semibold">
-                              &ldquo;Deleted / Unwearable&rdquo;
-                            </strong>{" "}
-                            below have been moderated or removed from the Roblox
-                            catalog. Missing items are skipped when saving to
-                            Roblox.
-                          </p>
-                        </div>
-                      )}
-
                       {assets.length > 0 ? (
                         <div className="space-y-2.5">
                           {assets.map((asset) => {
@@ -693,52 +689,52 @@ export default function OutfitDetailModal({
                             return (
                               <div
                                 key={asset.id}
-                                className={`relative rounded-xl border transition flex items-stretch overflow-hidden group ${isMissing
-                                  ? "border-amber-500/70 bg-gradient-to-r from-amber-950/30 to-zinc-900/60 hover:bg-amber-950/40 hover:border-amber-400 ring-1 ring-amber-500/30"
+                                className={`relative rounded-xl border transition flex items-center gap-3.5 p-2.5 overflow-hidden group ${isMissing
+                                  ? "border-amber-500/50 bg-gradient-to-r from-amber-950/25 via-zinc-900/70 to-zinc-900/60 hover:bg-amber-950/35 hover:border-amber-400/70"
                                   : "border-zinc-800 bg-zinc-900/50 hover:bg-zinc-900/80 hover:border-zinc-700"
                                   }`}
                               >
                                 <CatalogAssetThumb
                                   name={asset.name}
                                   imageUrl={resolvedAssetThumbs[asset.id]}
+                                  isMissing={isMissing}
                                 />
-                                <div className="min-w-0 flex-1 space-y-1 py-2">
+                                <div className="min-w-0 flex-1 space-y-1.5">
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <p className="font-semibold text-sm text-zinc-100 truncate group-hover:text-white">
                                       {asset.name}
                                     </p>
                                     {isMissing && (
-                                      <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/50 text-amber-300 font-semibold flex items-center gap-1 shrink-0">
+                                      <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 font-semibold flex items-center gap-1 shrink-0">
                                         <AlertTriangle className="w-3 h-3 text-amber-400" />
                                         Deleted / Unwearable
                                       </span>
                                     )}
                                     {asset.meta && (
                                       <span
-                                        className="text-[10px] px-2 py-0.5 rounded-md bg-sky-950/80 border border-sky-800 text-sky-300 font-mono shrink-0"
+                                        className="text-xs px-2 py-0.5 rounded-md bg-sky-950/80 border border-sky-800 text-sky-300 font-mono shrink-0"
                                         title={`Custom Pos: [${asset.meta.position?.X?.toFixed(2)}, ${asset.meta.position?.Y?.toFixed(2)}, ${asset.meta.position?.Z?.toFixed(2)}]`}
                                       >
                                         3D Adjustments
                                       </span>
                                     )}
                                   </div>
-                                  <div className="flex items-center gap-2 text-xs text-zinc-400 font-mono">
+                                  <div className="flex items-center gap-2 flex-wrap text-xs text-zinc-400 font-mono">
                                     {isAvatarBackgroundAsset(asset) ? (
-                                      <span className="px-2 py-0.5 rounded bg-purple-950/80 border border-purple-700/60 text-purple-300 text-[11px] font-sans font-medium flex items-center gap-1">
+                                      <span className="px-2 py-0.5 rounded bg-purple-950/80 border border-purple-700/60 text-purple-300 text-xs font-sans font-medium flex items-center gap-1">
                                         <Sparkles className="w-3 h-3 text-purple-400" />
                                         Avatar Background
                                       </span>
                                     ) : (
-                                      <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[11px] font-sans font-medium">
+                                      <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-xs font-sans font-medium">
                                         {asset.assetType?.name || "Accessory"}
                                       </span>
                                     )}
-                                    <span>ID: #{asset.id}</span>
+                                    <span>ID: {asset.id}</span>
                                   </div>
                                   {isMissing && (
-                                    <p className="text-[11px] text-amber-400/90 font-sans mt-0.5">
-                                      Item is unlisted or unwearable in Roblox.
-                                      It will be skipped when saving to Roblox.
+                                    <p className="text-xs text-amber-300/80 font-sans">
+                                      Moderated or removed from Roblox — skipped when saving.
                                     </p>
                                   )}
                                 </div>
@@ -747,7 +743,7 @@ export default function OutfitDetailModal({
                                   href={`https://www.roblox.com/catalog/${asset.id}`}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="p-2 mr-2 self-center text-zinc-400 hover:text-sky-400 hover:bg-zinc-800/80 rounded-lg transition shrink-0"
+                                  className="p-2 self-center text-zinc-400 hover:text-sky-400 hover:bg-zinc-800/80 rounded-lg transition shrink-0"
                                   title="Open in Roblox Catalog"
                                 >
                                   <ExternalLink className="w-4 h-4" />
@@ -854,7 +850,7 @@ export default function OutfitDetailModal({
                                   <div
                                     className="w-8 h-8 rounded-lg border border-white/10 shadow-sm shrink-0"
                                     style={{ backgroundColor: hex }}
-                                    title={`Color: ${hex} (ID: #${part.id || 0})`}
+                                    title={`Color: ${hex} (ID: ${part.id || 0})`}
                                   />
                                   <div className="min-w-0">
                                     <span className="text-xs text-zinc-400 block font-medium">
@@ -947,7 +943,7 @@ export default function OutfitDetailModal({
                             key={lineIdx}
                             className="flex items-start hover:bg-zinc-800/40 px-1.5 py-0.5 rounded transition-colors group"
                           >
-                            <span className="w-9 shrink-0 pr-2.5 mr-2 text-right select-none text-zinc-600 group-hover:text-zinc-400 font-mono text-[11px] leading-5 border-r border-zinc-800/80 sticky left-0 bg-[#0d1117] group-hover:bg-[#161b22]">
+                            <span className="w-9 shrink-0 pr-2.5 mr-2 text-right select-none text-zinc-600 group-hover:text-zinc-400 font-mono text-xs leading-5 border-r border-zinc-800/80 sticky left-0 bg-[#0d1117] group-hover:bg-[#161b22]">
                               {lineIdx + 1}
                             </span>
                             <div
@@ -966,7 +962,7 @@ export default function OutfitDetailModal({
                     </div>
 
                     {/* Syntax Highlight Legend */}
-                    <div className="shrink-0 bg-zinc-900/70 border-t border-zinc-800/80 px-3.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-zinc-400 select-none">
+                    <div className="shrink-0 bg-zinc-900/70 border-t border-zinc-800/80 px-3.5 py-1.5 flex items-center justify-between gap-2 text-xs text-zinc-400 select-none">
                       <div className="flex items-center gap-3 overflow-x-auto py-0.5">
                         <span className="text-zinc-500 font-medium">
                           Syntax:
@@ -1000,7 +996,7 @@ export default function OutfitDetailModal({
                           </span>
                         </span>
                       </div>
-                      <span className="hidden sm:inline text-zinc-500 font-mono text-[10px]">
+                      <span className="hidden sm:inline text-zinc-500 font-mono text-xs">
                         UTF-8 • JSON
                       </span>
                     </div>

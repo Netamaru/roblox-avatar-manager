@@ -393,7 +393,7 @@ export default function PatchOutfitModal({
       }
 
       setSubmitSuccess(
-        `Outfit #${outfit.id} successfully updated on Roblox!`,
+        `Outfit ${outfit.id} successfully updated on Roblox!`,
       );
 
       const updatedDetails: RobloxOutfitDetail = json.details || {
@@ -463,7 +463,7 @@ export default function PatchOutfitModal({
               <h2 className="text-base font-bold text-white flex items-center gap-2">
                 <span>Edit Avatar</span>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-zinc-800 font-mono text-zinc-300">
-                  #{outfit.id}
+                  {outfit.id}
                 </span>
               </h2>
               <p className="text-xs text-zinc-400">
@@ -515,7 +515,7 @@ export default function PatchOutfitModal({
                   {outfit.name}
                 </p>
                 <div className="flex items-center gap-2 mt-0.5 text-xs text-zinc-400">
-                  <span className="font-mono">ID: #{outfit.id}</span>
+                  <span className="font-mono">ID: {outfit.id}</span>
                   <span>•</span>
                   {showAppearanceSkeleton ? (
                     <PulseSkeleton className="h-3 w-8 align-middle" />
@@ -541,7 +541,7 @@ export default function PatchOutfitModal({
               </div>
             </div>
             <div className="text-right shrink-0">
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-sky-950/60 border border-sky-800/60 text-sky-300">
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-sky-950/60 border border-sky-800/60 text-sky-300">
                 Slot #{outfit.currentIndex + 1}
               </span>
             </div>
@@ -561,7 +561,7 @@ export default function PatchOutfitModal({
                   <button
                     type="button"
                     onClick={handleResetOriginalName}
-                    className="text-[11px] text-sky-400 hover:text-sky-300 flex items-center gap-1 transition"
+                    className="text-xs text-sky-400 hover:text-sky-300 flex items-center gap-1 transition"
                     title="Reset to original outfit name"
                   >
                     <RotateCcw className="w-3 h-3" />
@@ -569,7 +569,7 @@ export default function PatchOutfitModal({
                   </button>
                 )}
                 <span
-                  className={`text-[11px] font-mono ${customName.length >= AVATAR_NAME_MAX_LENGTH
+                  className={`text-xs font-mono ${customName.length >= AVATAR_NAME_MAX_LENGTH
                     ? "text-amber-400"
                     : "text-zinc-500"
                     }`}
@@ -623,7 +623,7 @@ export default function PatchOutfitModal({
                 type="button"
                 onClick={handleResetAppearance}
                 disabled={showAppearanceSkeleton}
-                className="text-[11px] text-zinc-400 hover:text-zinc-200 flex items-center gap-1 transition disabled:opacity-40"
+                className="text-xs text-zinc-400 hover:text-zinc-200 flex items-center gap-1 transition disabled:opacity-40"
               >
                 <RotateCcw className="w-3 h-3" />
                 Reset look
@@ -639,7 +639,7 @@ export default function PatchOutfitModal({
                     className="p-2.5 bg-zinc-950/60 border border-zinc-800/80 rounded-lg space-y-2"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-medium text-zinc-400">
+                      <span className="text-xs font-medium text-zinc-400">
                         {part.label}
                       </span>
                       <button
@@ -650,7 +650,7 @@ export default function PatchOutfitModal({
                             palettePart === part.key ? null : part.key,
                           )
                         }
-                        className="text-[10px] text-sky-400 hover:text-sky-300 disabled:opacity-40"
+                        className="text-xs text-sky-400 hover:text-sky-300 disabled:opacity-40"
                         title="BrickColor quick pick"
                       >
                         Palette
@@ -675,7 +675,7 @@ export default function PatchOutfitModal({
                           onChange={(e) =>
                             updateColorPart(part.key, e.target.value)
                           }
-                          className="flex-1 min-w-0 px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-md font-mono text-[11px] text-zinc-200 focus:outline-none focus:border-sky-500 uppercase"
+                          className="flex-1 min-w-0 px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-md font-mono text-xs text-zinc-200 focus:outline-none focus:border-sky-500 uppercase"
                           spellCheck={false}
                         />
                       </div>
@@ -690,7 +690,7 @@ export default function PatchOutfitModal({
                               <button
                                 key={id}
                                 type="button"
-                                title={`${entry.name} (#${id})`}
+                                title={`${entry.name} (${id})`}
                                 onClick={() => {
                                   updateColorPart(part.key, entry.hex);
                                   setPalettePart(null);
@@ -704,7 +704,7 @@ export default function PatchOutfitModal({
                         <button
                           type="button"
                           onClick={() => applyColorToAll(hex)}
-                          className="text-[10px] text-zinc-400 hover:text-zinc-200"
+                          className="text-xs text-zinc-400 hover:text-zinc-200"
                         >
                           Apply this color to all parts
                         </button>
@@ -772,7 +772,7 @@ export default function PatchOutfitModal({
                 <span className="text-xs font-semibold text-zinc-300">
                   Advanced JSON
                 </span>
-                <span className="text-[11px] text-zinc-500">
+                <span className="text-xs text-zinc-500">
                   Optional — replace equipped items via paste/upload
                 </span>
               </div>
@@ -880,7 +880,7 @@ export default function PatchOutfitModal({
                             <p className="text-xs font-semibold truncate">
                               {cand.name || `Outfit #${idx + 1}`}
                             </p>
-                            <p className="text-[10px] text-zinc-500 font-mono">
+                            <p className="text-xs text-zinc-500 font-mono">
                               {cand.playerAvatarType || "R15"} •{" "}
                               {cand.assets?.length ||
                                 cand.assetIds?.length ||

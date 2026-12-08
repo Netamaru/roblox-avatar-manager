@@ -1,15 +1,18 @@
+import { parseJsonRequest, resolveRequestCookie } from "@/lib/api-security";
 import { getErrorMessage } from "@/lib/error-message";
-import { cleanCookie, getCsrfToken } from "@/lib/roblox-server";
+import { getCsrfToken } from "@/lib/roblox-server";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => ({}));
-    const cookie = cleanCookie(body?.cookie);
+    const parsed = await parseJsonRequest(req);
+    if (parsed.response) return parsed.response;
+
+    const cookie = resolveRequestCookie(req, parsed.data.cookie);
 
     if (!cookie) {
       return NextResponse.json(
-        { error: ".ROBLOSECURITY cookie is required (or configure cookie in .env)." },
+        { error: ".ROBLOSECURITY cookie is required." },
         { status: 400 }
       );
     }

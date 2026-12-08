@@ -3,7 +3,6 @@
 import BulkDeleteModal from "@/components/BulkDeleteModal";
 import CookieModal from "@/components/CookieModal";
 import DeleteOutfitModal from "@/components/DeleteOutfitModal";
-import DryRunModal from "@/components/DryRunModal";
 import ExecutionModal from "@/components/ExecutionModal";
 import ExportImportModal from "@/components/ExportImportModal";
 import HelpModal from "@/components/HelpModal";
@@ -12,7 +11,6 @@ import OutfitCard from "@/components/OutfitCard";
 import WorkspaceSkeleton from "@/components/WorkspaceSkeleton";
 import OutfitDetailModal from "@/components/OutfitDetailModal";
 import PatchOutfitModal from "@/components/PatchOutfitModal";
-import { extractOutfitColors } from "@/lib/roblox-colors";
 import { buildOutfitExportEntry, downloadOutfitExportJson } from "@/lib/outfit-json";
 import { hdThumbnailUrl } from "@/lib/roblox-thumbnails";
 import { getErrorMessage } from "@/lib/error-message";
@@ -62,7 +60,6 @@ export default function HomePage() {
   const [exportImportTab, setExportImportTab] = useState<"export" | "import">(
     "export",
   );
-  const [isDryRunOpen, setIsDryRunOpen] = useState(false);
   const [isExecutionOpen, setIsExecutionOpen] = useState(false);
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
@@ -74,6 +71,49 @@ export default function HomePage() {
     useState<ArrangedOutfit | null>(null);
   const [executionDelay, setExecutionDelay] = useState(1.5);
   const [hasBackupThisSession, setHasBackupThisSession] = useState(false);
+  const [isToolbarFloating, setIsToolbarFloating] = useState(false);
+  const [isToolbarHidden, setIsToolbarHidden] = useState(false);
+  const toolbarSentinelRef = useRef<HTMLDivElement | null>(null);
+  const lastScrollYRef = useRef(0);
+
+  const isToolbarWatcherActive = outfits.length > 0 || !!user;
+
+  useEffect(() => {
+    if (!isToolbarWatcherActive) {
+      setIsToolbarFloating(false);
+      setIsToolbarHidden(false);
+      return;
+    }
+
+    lastScrollYRef.current = window.scrollY;
+
+    const handleScroll = () => {
+      const sentinel = toolbarSentinelRef.current;
+      const currentY = window.scrollY;
+      const delta = currentY - lastScrollYRef.current;
+
+      const floating = sentinel
+        ? sentinel.getBoundingClientRect().top <= 72
+        : currentY > 140;
+      setIsToolbarFloating(floating);
+
+      if (!floating || currentY < 80) {
+        setIsToolbarHidden(false);
+      } else if (delta > 6) {
+        setIsToolbarHidden(true);
+      } else if (delta < -6) {
+        setIsToolbarHidden(false);
+      }
+
+      if (Math.abs(delta) >= 6 || !floating) {
+        lastScrollYRef.current = currentY;
+      }
+    };
+
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, [isToolbarWatcherActive]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -141,7 +181,6 @@ export default function HomePage() {
 
   const handleAuthWithCookie = useCallback(async (
     rawCookie: string,
-    save = true,
   ): Promise<boolean> => {
     setAuthError(null);
     setIsLoadingOutfits(true);
@@ -150,24 +189,26 @@ export default function HomePage() {
       const authRes = await fetch("/api/roblox/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cookie: rawCookie }),
+        body: JSON.stringify(
+          rawCookie && rawCookie !== "__session__" ? { cookie: rawCookie } : {},
+        ),
       });
 
       const authData = (await authRes.json()) as { error?: string; user?: RobloxUser };
       if (!authRes.ok || !authData.user)
         throw new Error(authData.error || "Failed to verify account.");
 
-      setCookie(rawCookie);
+      const sessionMarker = "__session__";
+      setCookie(sessionMarker);
       setUser(authData.user);
       sessionStorage.removeItem("roblox_avatar_manager_disconnected");
-      if (save && rawCookie) {
-        localStorage.setItem("roblox_avatar_manager_cookie", rawCookie);
-      }
+      localStorage.removeItem("roblox_avatar_manager_cookie");
+      localStorage.removeItem("roblox_arranger_cookie");
 
       const outfitRes = await fetch("/api/roblox/outfits", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cookie: rawCookie, userId: authData.user.id }),
+        body: JSON.stringify({ userId: authData.user.id }),
       });
 
       const outfitData = (await outfitRes.json()) as {
@@ -188,10 +229,10 @@ export default function HomePage() {
       setOutfits(initialOutfits);
       setIsLoadingOutfits(false);
 
-      void fetchFullDetailsInBackground(rawCookie, initialOutfits, authData.user.id);
+      void fetchFullDetailsInBackground(sessionMarker, initialOutfits, authData.user.id);
       return true;
     } catch (err) {
-      if (rawCookie) {
+      if (rawCookie && rawCookie !== "__session__") {
         setAuthError(getErrorMessage(err, "Failed to verify account."));
       }
       setIsLoadingOutfits(false);
@@ -200,24 +241,20 @@ export default function HomePage() {
   }, [fetchFullDetailsInBackground]);
 
   useEffect(() => {
-    const savedCookie =
-      localStorage.getItem("roblox_avatar_manager_cookie") ||
-      localStorage.getItem("roblox_arranger_cookie");
+    localStorage.removeItem("roblox_avatar_manager_cookie");
+    localStorage.removeItem("roblox_arranger_cookie");
+
     const wasDisconnected =
       sessionStorage.getItem("roblox_avatar_manager_disconnected") === "true";
 
     const timer = window.setTimeout(() => {
-      if (wasDisconnected && !savedCookie) {
+      if (wasDisconnected) {
         setIsRestoringSession(false);
         return;
       }
 
-      const cookieToTry = savedCookie || "";
-      void handleAuthWithCookie(cookieToTry, !!savedCookie).then((ok) => {
+      void handleAuthWithCookie("").then(() => {
         setIsRestoringSession(false);
-        if (!ok && savedCookie) {
-          setIsAuthOpen(true);
-        }
       });
     }, 0);
     return () => window.clearTimeout(timer);
@@ -231,6 +268,7 @@ export default function HomePage() {
     localStorage.removeItem("roblox_avatar_manager_cookie");
     localStorage.removeItem("roblox_arranger_cookie");
     sessionStorage.setItem("roblox_avatar_manager_disconnected", "true");
+    void fetch("/api/roblox/auth", { method: "DELETE" });
   };
 
   // Drag and drop - ID based & zero mid-flight layout thrashing
@@ -439,7 +477,7 @@ export default function HomePage() {
 
   const handleReloadFromRoblox = () => {
     if (!cookie) return;
-    handleAuthWithCookie(cookie, false);
+    handleAuthWithCookie(cookie);
   };
 
   const handleInspect = useCallback((o: ArrangedOutfit) => setInspectingOutfit(o), []);
@@ -597,7 +635,6 @@ export default function HomePage() {
           setExportImportTab("import");
           setIsExportImportOpen(true);
         }}
-        onOpenDryRun={() => setIsDryRunOpen(true)}
         onOpenExecution={() => setIsExecutionOpen(true)}
         onOpenHelp={() => setIsHelpOpen(true)}
         onResetOrder={handleResetOrder}
@@ -606,11 +643,10 @@ export default function HomePage() {
 
       {/* Main Container */}
       <main
-        className={`flex-1 w-full mx-auto px-4 sm:px-6 ${
-          showWorkspace || isInitialLoad
-            ? "max-w-7xl py-6"
-            : "flex items-center justify-center py-12"
-        }`}
+        className={`flex-1 w-full mx-auto px-4 sm:px-6 ${showWorkspace || isInitialLoad
+          ? "max-w-7xl py-6"
+          : "flex items-center justify-center py-12"
+          }`}
       >
         {showWorkspace && user ? (
           /* CONNECTED WORKSPACE */
@@ -636,7 +672,7 @@ export default function HomePage() {
                   )}
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap">
                     <span className="font-bold text-base text-white">
                       {user.displayName}
                     </span>
@@ -697,20 +733,38 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* Toolbar: Search, Sorters, View Switcher */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <div className="relative flex-1 max-w-md">
+            {/* Toolbar Sentinel + Floating Toolbar */}
+            <div ref={toolbarSentinelRef} className="w-full" aria-hidden="true">
+              {isToolbarFloating && <div className="h-[108px] sm:h-[62px]" aria-hidden="true" />}
+            </div>
+            <div
+              className={
+                isToolbarFloating
+                  ? "fixed top-[72px] inset-x-0 z-30 flex justify-center px-3 sm:px-4 pointer-events-none"
+                  : "w-full"
+              }
+            >
+              <div
+                className={`flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 p-2.5 rounded-2xl border transition-all duration-200 ${isToolbarFloating
+                  ? "w-full sm:w-fit max-w-full justify-center bg-zinc-950/75 backdrop-blur-xl border-zinc-700/70 shadow-2xl shadow-black/70 px-3 pointer-events-auto"
+                  : "w-full justify-between border-transparent px-0"
+                  } ${isToolbarFloating && isToolbarHidden
+                    ? "-translate-y-6 opacity-0 pointer-events-none"
+                    : "translate-y-0 opacity-100"
+                  }`}
+              >
+                <div className={`relative flex-1 ${isToolbarFloating ? "sm:w-72 md:w-80" : "max-w-md"}`}>
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-zinc-400" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search outfits by name..."
-                  className="w-full pl-10 pr-4 py-2.5 text-sm text-zinc-100 bg-zinc-900/90 border border-zinc-800 rounded-lg focus:outline-none focus:border-zinc-500 placeholder:text-zinc-500 transition"
+                  className="w-full pl-10 pr-4 py-2 sm:py-2.5 text-sm text-zinc-100 bg-zinc-900/90 border border-zinc-800 rounded-lg focus:outline-none focus:border-zinc-500 placeholder:text-zinc-500 transition"
                 />
               </div>
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center justify-between sm:justify-start gap-2 flex-wrap">
                 <button
                   onClick={handleSortAZ}
                   className="px-3.5 py-2 text-sm font-medium text-zinc-300 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition"
@@ -720,13 +774,12 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={() => setFilterIssuesOnly((prev) => !prev)}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold rounded-lg border transition cursor-pointer ${
-                    filterIssuesOnly
-                      ? "bg-amber-500/20 border-amber-500/80 text-amber-200 shadow-sm"
-                      : missingOutfitsCount > 0
+                  className={`flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold rounded-lg border transition cursor-pointer ${filterIssuesOnly
+                    ? "bg-amber-500/20 border-amber-500/80 text-amber-200 shadow-sm"
+                    : missingOutfitsCount > 0
                       ? "bg-amber-950/40 border-amber-800/60 text-amber-300 hover:bg-amber-900/50 hover:text-amber-100"
                       : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
-                  }`}
+                    }`}
                   title={
                     missingOutfitsCount > 0
                       ? `Filter ${missingOutfitsCount} outfits with deleted / unwearable items`
@@ -734,11 +787,10 @@ export default function HomePage() {
                   }
                 >
                   <AlertTriangle
-                    className={`w-4 h-4 ${
-                      filterIssuesOnly || missingOutfitsCount > 0
-                        ? "text-amber-400"
-                        : "text-zinc-500"
-                    }`}
+                    className={`w-4 h-4 ${filterIssuesOnly || missingOutfitsCount > 0
+                      ? "text-amber-400"
+                      : "text-zinc-500"
+                      }`}
                   />
                   <span>Needs Fix ({missingOutfitsCount})</span>
                 </button>
@@ -746,27 +798,26 @@ export default function HomePage() {
                 <div className="flex items-center bg-zinc-900 p-1 rounded-lg border border-zinc-800">
                   <button
                     onClick={() => setViewMode("grid")}
-                    className={`p-1.5 rounded-md transition ${
-                      viewMode === "grid"
-                        ? "bg-zinc-800 text-white shadow-sm"
-                        : "text-zinc-400 hover:text-zinc-200"
-                    }`}
+                    className={`p-1.5 rounded-md transition ${viewMode === "grid"
+                      ? "bg-zinc-800 text-white shadow-sm"
+                      : "text-zinc-400 hover:text-zinc-200"
+                      }`}
                     title="Grid view"
                   >
                     <LayoutGrid className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => setViewMode("list")}
-                    className={`p-1.5 rounded-md transition ${
-                      viewMode === "list"
-                        ? "bg-zinc-800 text-white shadow-sm"
-                        : "text-zinc-400 hover:text-zinc-200"
-                    }`}
+                    className={`p-1.5 rounded-md transition ${viewMode === "list"
+                      ? "bg-zinc-800 text-white shadow-sm"
+                      : "text-zinc-400 hover:text-zinc-200"
+                      }`}
                     title="List view"
                   >
                     <List className="w-4 h-4" />
                   </button>
                 </div>
+              </div>
               </div>
             </div>
 
@@ -788,11 +839,10 @@ export default function HomePage() {
                   <button
                     type="button"
                     onClick={() => setFilterIssuesOnly((prev) => !prev)}
-                    className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition cursor-pointer ${
-                      filterIssuesOnly
-                        ? "bg-amber-500 text-zinc-950 border-amber-400 font-bold"
-                        : "bg-amber-900/60 hover:bg-amber-800 text-amber-100 border-amber-700/80"
-                    }`}
+                    className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition cursor-pointer ${filterIssuesOnly
+                      ? "bg-amber-500 text-zinc-950 border-amber-400 font-bold"
+                      : "bg-amber-900/60 hover:bg-amber-800 text-amber-100 border-amber-700/80"
+                      }`}
                   >
                     {filterIssuesOnly ? "Show All Outfits" : `View ${missingOutfitsCount} Outfits`}
                   </button>
@@ -843,7 +893,7 @@ export default function HomePage() {
               </div>
             ) : viewMode === "grid" ? (
               <div
-                className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 [overflow-anchor:none]"
+                className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3 [overflow-anchor:none]"
                 onDragLeave={(e) => {
                   if (!e.currentTarget.contains(e.relatedTarget as Node)) {
                     setDragState((prev) => ({
@@ -975,11 +1025,7 @@ export default function HomePage() {
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-emerald-400 font-bold">•</span>
-                  <span>Pre-flight test run to verify connectivity and outfit asset health</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-emerald-400 font-bold">•</span>
-                  <span>Cookie processed securely in your browser session</span>
+                  <span>Cookie processed securely in an HttpOnly encrypted session</span>
                 </li>
               </ul>
             </div>
@@ -1011,7 +1057,7 @@ export default function HomePage() {
         <CookieModal
           isOpen={isAuthOpen}
           onClose={() => setIsAuthOpen(false)}
-          onSubmitCookie={(c) => handleAuthWithCookie(c, true)}
+          onSubmitCookie={(c) => handleAuthWithCookie(c)}
           isLoading={isLoadingOutfits}
           errorMessage={authError}
         />
@@ -1070,20 +1116,6 @@ export default function HomePage() {
         />
       )}
 
-      {isDryRunOpen && (
-        <DryRunModal
-          isOpen={isDryRunOpen}
-          onClose={() => setIsDryRunOpen(false)}
-          outfits={outfits}
-          user={user}
-          cookie={cookie}
-          onProceedToExecute={(delay) => {
-            setExecutionDelay(delay);
-            setIsExecutionOpen(true);
-          }}
-        />
-      )}
-
       {isExecutionOpen && (
         <ExecutionModal
           isOpen={isExecutionOpen}
@@ -1097,7 +1129,7 @@ export default function HomePage() {
           onDownloadBackup={handleDownloadBackup}
           onExecutionComplete={() => {
             if (cookie) {
-              handleAuthWithCookie(cookie, false);
+              handleAuthWithCookie(cookie);
             } else {
               setOutfits((prev) =>
                 prev.map((item, idx) => ({
@@ -1122,7 +1154,7 @@ export default function HomePage() {
           hasBackupThisSession={hasBackupThisSession}
           onDownloadBackupIfNeeded={downloadBackupIfNeeded}
           onDeletionComplete={() => {
-            if (cookie) handleAuthWithCookie(cookie, false);
+            if (cookie) handleAuthWithCookie(cookie);
           }}
         />
       )}
